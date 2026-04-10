@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Admin Panel - User & Referral Management</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+    <style>
+        body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
+        .page { display: none; } .page.active { display: block; }
+        .modal { display: none; } .modal.active { display: flex; } 
+        ::-webkit-scrollbar { width: 5px; } ::-webkit-scrollbar-track { background: #fff7ed; } ::-webkit-scrollbar-thumb { background: #dc2626; border-radius: 5px;}
+        .text-gradient { background-clip: text; -webkit-background-clip: text; color: transparent; background-image: linear-gradient(to right, #dc2626, #fbbf24); }
+        .admin-nav-item { transition: all 0.3s ease; }
+        .toggle-switch { position: relative; display: inline-block; width: 40px; height: 20px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 20px; }
+        .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 2px; bottom: 2px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: #ef4444; }
+        input:checked + .slider:before { transform: translateX(20px); }
+        .lock-reason-group { display: none; }
+    </style>
+</head>
+<body class="bg-orange-50 text-gray-800 font-sans">
+
+    <div id="admin-app-container" class="max-w-md mx-auto min-h-screen bg-white shadow-2xl border-x border-orange-100 relative">
+        <div id="initial-loader" class="flex items-center justify-center h-screen"><div class="text-center"><i class="fas fa-spinner fa-spin fa-2x text-red-500"></i><p class="mt-2 text-gray-600">Loading Panel...</p></div></div>
+        
+        <main id="main-content" class="pb-24">
+            <div id="adminLoginPage" class="page"></div>
+            <div id="adminManageUsersPage" class="page"></div>
+            <div id="adminReferralsPage" class="page"></div>
+            <div id="adminViewReferredUsersPage" class="page"></div>
+            <div id="adminTransactionsPage" class="page"></div>
+            <div id="adminOnlineUsersPage" class="page"></div> 
+        </main>
+
+        <nav id="admin-bottom-nav" class="fixed bottom-0 left-0 right-0 bg-gradient-to-r from-red-600 to-yellow-500 shadow-[0_-5px_15px_rgba(220,38,38,0.3)] rounded-t-2xl max-w-md mx-auto z-50" style="display: none;">
+            <div class="flex justify-around p-4 items-end">
+                <a href="#" class="admin-nav-item text-center text-white/70" onclick="navigateTo('adminManageUsersPage')"><i class="fas fa-users fa-lg mb-1"></i><span class="block text-[10px] font-medium">Users</span></a>
+                <a href="#" class="admin-nav-item text-center text-white/70" onclick="navigateTo('adminReferralsPage')"><i class="fas fa-sitemap fa-lg mb-1"></i><span class="block text-[10px] font-medium">Referrals</span></a>
+                <a href="#" class="text-center text-white/70 hover:text-white" onclick="logout()"><i class="fas fa-sign-out-alt fa-lg mb-1"></i><span class="block text-[10px] font-medium">Logout</span></a>
+            </div>
+        </nav>
+    </div>
+
+    <div id="toast" class="fixed top-5 right-5 text-white py-2 px-4 rounded-lg shadow-lg" style="display: none; z-index: 1000;"></div>
+
+    <!-- MODAL: Edit User -->
+    <div id="editUserModal" class="modal fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg w-11/12 max-w-sm border border-orange-200 shadow-lg relative max-h-[90vh] overflow-y-auto">
+            <button onclick="toggleModal('editUserModal', false)" class="absolute top-3 right-3 text-gray-500 hover:text-gray-700"><i class="fas fa-times fa-lg"></i></button>
+            <h3 class="text-xl font-bold mb-4 text-center text-gradient">Manage User Profile</h3>
+            <form id="editUserForm" class="space-y-4">
+                <input type="hidden" id="edit-user-uid">
+                <label class="block"><span class="text-gray-700 text-sm">Username:</span><input type="text" id="edit-user-username" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required></label>
+                <label class="block"><span class="text-gray-700 text-sm">Email:</span><input type="email" id="edit-user-email" class="w-full p-3 bg-gray-50 rounded border border-gray-200" disabled></label>
+                <label class="block"><span class="text-gray-700 text-sm font-bold text-green-600">Current Balances:</span><input type="text" id="edit-user-balance-display" class="w-full p-3 bg-green-50 text-green-800 font-bold rounded border border-green-200" disabled></label>
+                <div class="grid grid-cols-2 gap-4 border-t border-gray-200 pt-3">
+                    <label class="block"><span class="text-gray-700 text-sm font-bold">Add/Deduct:</span><input type="number" id="edit-user-balance-adjust" placeholder="e.g. 50 or -50" class="w-full p-3 bg-gray-50 rounded border border-gray-200"></label>
+                    <label class="block"><span class="text-gray-700 text-sm">Currency:</span><select id="edit-user-balance-currency" class="w-full p-3 bg-gray-50 rounded border border-gray-200 text-gray-700"><option value="PKR">PKR</option><option value="INR">INR</option><option value="USD">USD</option></select></label>
+                </div>
+                <label class="block"><span class="text-gray-700 text-sm">Reason:</span><textarea id="edit-user-balance-reason" class="w-full p-3 bg-gray-50 rounded border border-gray-200"></textarea></label>
+                <div class="flex items-center justify-between py-2 border-t border-gray-200 pt-3 mt-2">
+                    <span class="text-red-600 text-md font-bold">Block User:</span>
+                    <label class="toggle-switch"><input type="checkbox" id="edit-user-locked-status" onchange="toggleLockReasonInput()"><span class="slider"></span></label>
+                </div>
+                <div id="edit-user-lock-reason-group" class="lock-reason-group">
+                    <label class="block"><span class="text-gray-700 text-sm">Blocking Reason:</span><textarea id="edit-user-lock-reason" class="w-full p-3 bg-red-50 rounded border border-red-200"></textarea></label>
+                </div>
+                <button type="submit" class="w-full text-white bg-gradient-to-r from-red-600 to-yellow-500 p-3 rounded-lg font-bold shadow-md">Save Changes</button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- MODAL: Bulk Balance -->
+    <div id="bulkBalanceModal" class="modal fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg w-11/12 max-w-sm border border-orange-200 shadow-lg relative">
+            <button onclick="toggleModal('bulkBalanceModal', false)" class="absolute top-3 right-3 text-gray-500 hover:text-gray-700"><i class="fas fa-times fa-lg"></i></button>
+            <h3 class="text-xl font-bold mb-4 text-center text-gradient">Bulk Balance & Alert</h3>
+            <form id="bulkBalanceForm" class="space-y-4">
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Amount to Add/Deduct:</span>
+                    <input type="number" id="bulk-balance-adjust" placeholder="e.g. 10 (Add) or -10 (Deduct)" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required>
+                </label>
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Select Currency:</span>
+                    <select id="bulk-balance-currency" class="w-full p-3 bg-gray-50 rounded border border-gray-200 text-gray-700 font-bold">
+                        <option value="PKR">PKR (Pakistani Rupee)</option>
+                        <option value="INR">INR (Indian Rupee)</option>
+                        <option value="USD">USD (US Dollar)</option>
+                    </select>
+                </label>
+                <label class="block"><span class="text-gray-700 text-sm">Reason / Notification Message:</span>
+                    <textarea id="bulk-balance-reason" placeholder="e.g. Eid Bonus! Enjoy your reward." class="w-full p-3 bg-gray-50 rounded border border-gray-200" required></textarea>
+                </label>
+                <div class="bg-red-100 border-l-4 border-red-500 text-red-700 p-4">
+                    <p class="font-bold">Important!</p>
+                    <p class="text-sm">This will add/deduct money AND send a notification alert to ALL users.</p>
+                </div>
+                <button type="submit" class="w-full text-white bg-gradient-to-r from-red-600 to-yellow-500 p-3 rounded-lg font-bold shadow-md">Confirm and Send to All</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: Bulk Message -->
+    <div id="bulkMessageModal" class="modal fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg w-11/12 max-w-sm border border-orange-200 shadow-lg relative">
+            <button onclick="toggleModal('bulkMessageModal', false)" class="absolute top-3 right-3 text-gray-500 hover:text-gray-700"><i class="fas fa-times fa-lg"></i></button>
+            <h3 class="text-xl font-bold mb-4 text-center text-gradient">Send Message Alert</h3>
+            <form id="bulkMessageForm" class="space-y-4">
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Alert Title:</span>
+                    <input type="text" id="bulk-message-title" placeholder="e.g., Important Update" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required>
+                </label>
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Message Body:</span>
+                    <textarea id="bulk-message-body" rows="5" placeholder="Your message here..." class="w-full p-3 bg-gray-50 rounded border border-gray-200" required></textarea>
+                </label>
+                <button type="submit" class="w-full text-white bg-gradient-to-r from-blue-600 to-blue-500 p-3 rounded-lg font-bold shadow-md">Send Alert to All</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- NEW MODAL: Send Individual User Alert -->
+    <div id="sendUserAlertModal" class="modal fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg w-11/12 max-w-sm border border-orange-200 shadow-lg relative">
+            <button onclick="toggleModal('sendUserAlertModal', false)" class="absolute top-3 right-3 text-gray-500 hover:text-gray-700"><i class="fas fa-times fa-lg"></i></button>
+            <h3 class="text-xl font-bold mb-4 text-center text-gradient">Send Alert to <span id="alert-target-username" class="text-red-500"></span></h3>
+            <form id="sendUserAlertForm" class="space-y-4">
+                <input type="hidden" id="user-alert-uid">
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Alert Title:</span>
+                    <input type="text" id="user-alert-title" placeholder="e.g., Urgent Update" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required>
+                </label>
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Message Body:</span>
+                    <textarea id="user-alert-body" rows="5" placeholder="Your message here for this user..." class="w-full p-3 bg-gray-50 rounded border border-gray-200" required></textarea>
+                </label>
+                <button type="submit" class="w-full text-white bg-gradient-to-r from-green-600 to-teal-500 p-3 rounded-lg font-bold shadow-md">Send Alert</button>
+            </form>
+        </div>
+    </div>
+    <!-- END NEW MODAL: Send Individual User Alert -->
+
+    <!-- MODAL: Bulk Email (Mailto Link - Limited Functionality) -->
+    <div id="bulkEmailModal" class="modal fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg w-11/12 max-w-sm border border-orange-200 shadow-lg relative">
+            <button onclick="toggleModal('bulkEmailModal', false)" class="absolute top-3 right-3 text-gray-500 hover:text-gray-700"><i class="fas fa-times fa-lg"></i></button>
+            <h3 class="text-xl font-bold mb-4 text-center text-gradient">Send Bulk Email (Client-Side)</h3>
+            <p class="text-sm text-red-600 mb-4 font-bold">Warning: This will open your device's default email app. It may not work for a large number of recipients.</p>
+            <form id="bulkEmailForm" class="space-y-4">
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Email Subject:</span>
+                    <input type="text" id="bulk-email-subject" placeholder="e.g., Important Announcement" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required>
+                </label>
+                <label class="block"><span class="text-gray-700 text-sm font-bold">Email Body:</span>
+                    <textarea id="bulk-email-body" rows="7" placeholder="Your email content here... (Plain text only)" class="w-full p-3 bg-gray-50 rounded border border-gray-200" required></textarea>
+                </label>
+                <button type="submit" class="w-full text-white bg-gradient-to-r from-purple-600 to-indigo-500 p-3 rounded-lg font-bold shadow-md">Open Email App to Send</button>
+            </form>
+        </div>
+    </div>
+
+
+    <script>
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDR2OugzoVNnKN6OUKsPxC9ajldlhanteE",
+            authDomain: "tournament-af6dd.firebaseapp.com",
+            projectId: "tournament-af6dd",
+            storageBucket: "tournament-af6dd.firebasestorage.app",
+            messagingSenderId: "726964405659",
+            appId: "1:726964405659:web:d03f72c2d6f8721bc98d3e",
+            measurementId: "G-GK0JNQ44N7"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+
+        let currentAdminData = null;
+        let allUsersData = {}; 
+        let userStatusData = {}; 
+
+        // IMPORTANT: If you want to use a SERVER-SIDE bulk email sender (recommended for true bulk sending),
+        // uncomment the line below and replace with your actual Cloud Function URL after deployment.
+        // const CLOUD_FUNCTION_BULK_EMAIL_URL = "https://us-central1-tournament-af6dd.cloudfunctions.net/sendBulkEmail"; 
+
+
+        function toggleModal(modalId, show) { 
+            const modalElement = document.getElementById(modalId);
+            if (modalElement) modalElement.classList.toggle('active', show); 
+        }
+
+        function toggleLockReasonInput() {
+            const lockedCheckbox = document.getElementById('edit-user-locked-status');
+            const lockReasonGroup = document.getElementById('edit-user-lock-reason-group');
+            const lockReasonTextarea = document.getElementById('edit-user-lock-reason');
+            if (lockedCheckbox.checked) {
+                lockReasonGroup.style.display = 'block';
+                lockReasonTextarea.setAttribute('required', 'required');
+            } else {
+                lockReasonGroup.style.display = 'none';
+                lockReasonTextarea.removeAttribute('required');
+                lockReasonTextarea.value = ''; 
+            }
+        }
+
+        function navigateTo(pageId, data = null) {
+            document.getElementById('initial-loader').style.display = 'none';
+            if (pageId === 'adminViewReferredUsersPage' && data) {
+                localStorage.setItem('adminReferrerUid', data.referrerUid);
+            } else if (pageId !== 'adminViewReferredUsersPage') {
+                localStorage.removeItem('adminReferrerUid'); 
+            }
+
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            const targetPage = document.getElementById(pageId);
+            if (targetPage) {
+                targetPage.classList.add('active');
+                loadPageContent(pageId);
+            }
+            const nav = document.getElementById('admin-bottom-nav');
+            if(nav && pageId !== 'adminLoginPage') nav.style.display = 'block'; 
+            document.querySelectorAll('.admin-nav-item').forEach(item => {
+                const isActive = item.getAttribute('onclick').includes(pageId);
+                item.className = 'admin-nav-item text-center transition-all duration-300';
+                if (isActive) item.classList.add('text-white', 'scale-125', '-translate-y-1', 'font-bold', 'drop-shadow-md');
+                else item.classList.add('text-white/60', 'scale-100');
+            });
+            window.scrollTo(0, 0);
+        }
+
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = `fixed top-5 right-5 text-white py-2 px-4 rounded-lg shadow-lg ${isError ? 'bg-gradient-to-r from-red-600 to-red-400' : 'bg-gradient-to-r from-green-500 to-green-600'}`;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 4000);
+        }
+
+        function formatCurrency(amount, currencyCode) {
+             switch (currencyCode) {
+                case 'PKR': return `Rs ${new Intl.NumberFormat('en-IN').format(Math.round(amount))}`;
+                case 'INR': return `₹${new Intl.NumberFormat('en-IN').format(Math.round(amount))}`;
+                case 'USD': return `$${new Intl.NumberFormat('en-US').format(Math.round(amount))}`;
+                default: return `${currencyCode} ${new Intl.NumberFormat().format(Math.round(amount))}`;
+            }
+        }
+
+        function escapeJsStringForHtmlAttribute(s) {
+            return String(s || '').replace(/"/g, '&quot;');
+        }
+
+        auth.onAuthStateChanged(async user => {
+            const initialLoader = document.getElementById('initial-loader');
+            if (initialLoader) initialLoader.style.display = 'none'; 
+            if (user) {
+                const adminSnap = await db.ref('admins/' + user.uid).once('value');
+                if (adminSnap.exists() && adminSnap.val() === true) {
+                    currentAdminData = { uid: user.uid, email: user.email };
+                    
+                    db.ref('users').on('value', usersSnapshot => {
+                        allUsersData = usersSnapshot.val() || {};
+                        for (const uid in allUsersData) { allUsersData[uid].uid = uid; } 
+                        console.log("DEBUG Admin: allUsersData loaded/updated:", allUsersData); 
+                        const activePageId = document.querySelector('.page.active')?.id;
+                        if (activePageId && ['adminManageUsersPage', 'adminReferralsPage', 'adminViewReferredUsersPage', 'adminTransactionsPage', 'adminOnlineUsersPage'].includes(activePageId)) {
+                            loadPageContent(activePageId); 
+                        }
+                    });
+                    
+                    db.ref('status').on('value', statusSnapshot => {
+                        userStatusData = statusSnapshot.val() || {};
+                        console.log("DEBUG Admin: userStatusData loaded/updated:", userStatusData); 
+                        const activePageId = document.querySelector('.page.active')?.id;
+                        if (activePageId === 'adminManageUsersPage') {
+                            filterUsersByEmail(); 
+                        } else if (activePageId === 'adminOnlineUsersPage') { 
+                            displayOnlineUsersList();
+                        }
+                    });
+
+                    navigateTo('adminManageUsersPage'); 
+                } else {
+                    showToast("Access Denied: You are not an admin.", true);
+                    auth.signOut();
+                    navigateTo('adminLoginPage');
+                }
+            } else {
+                currentAdminData = null;
+                allUsersData = {}; 
+                userStatusData = {}; 
+                db.ref('users').off(); 
+                db.ref('status').off(); 
+                navigateTo('adminLoginPage');
+                const adminNav = document.getElementById('admin-bottom-nav');
+                if (adminNav) adminNav.style.display = 'none';
+            }
+        });
+
+        function logout() { auth.signOut(); }
+
+        function loadPageContent(pageId) {
+            const pageContainer = document.getElementById(pageId);
+            switch (pageId) {
+                case 'adminLoginPage': renderAdminLoginPage(pageContainer); break;
+                case 'adminManageUsersPage': renderAdminManageUsersPage(pageContainer); break; 
+                case 'adminReferralsPage': renderAdminReferralsPage(pageContainer); break; 
+                case 'adminViewReferredUsersPage': renderAdminViewReferredUsersPage(pageContainer); break; 
+                case 'adminTransactionsPage': renderAdminTransactionsPage(pageContainer); break;
+                case 'adminOnlineUsersPage': renderAdminOnlineUsersPage(pageContainer); break; 
+            }
+        }
+
+        function renderAdminLoginPage(container) {
+            container.innerHTML = `
+                <div class="p-6 h-screen flex flex-col justify-center bg-orange-50">
+                    <h1 class="text-4xl font-black text-center mb-2 text-gradient">Admin Panel</h1>
+                    <p class="text-center text-gray-500 mb-6 font-bold">Login email aur password sy karein</p>
+                    <div class="bg-white p-6 rounded-lg shadow-lg border border-orange-200">
+                        <form id="adminLoginForm" class="space-y-4">
+                            <input type="email" id="adminLoginEmail" placeholder="Email Address" class="w-full p-3 bg-gray-50 rounded border border-gray-300" required>
+                            <input type="password" id="adminLoginPassword" placeholder="Password" class="w-full p-3 bg-gray-50 rounded border border-gray-300" required>
+                            <button type="submit" class="w-full text-white bg-gradient-to-r from-red-600 to-yellow-500 p-3 rounded font-bold shadow-md">Login</button>
+                        </form>
+                    </div>
+                </div>`;
+            document.getElementById('adminLoginForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                auth.signInWithEmailAndPassword(e.target.adminLoginEmail.value, e.target.adminLoginPassword.value).catch(err => showToast(err.message, true));
+            });
+        }
+
+        function renderAdminManageUsersPage(container) {
+            container.innerHTML = `
+                <div class="p-4 bg-orange-50 min-h-screen">
+                    <div class="flex items-center justify-between mb-2 mt-2">
+                        <div>
+                            <h2 class="text-2xl font-black text-gray-800">All Users</h2>
+                            <p id="total-users-count" class="text-sm text-red-600 font-bold bg-red-100 px-2 py-1 rounded-md inline-block mt-1">Total Users: Loading...</p>
+                        </div>
+                        <span class="text-xs font-bold text-white bg-green-500 px-2 py-1 rounded-full shadow">Newest on Top</span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 my-4"> 
+                        <button onclick="toggleModal('bulkBalanceModal', true)" class="w-full bg-red-500 text-white p-3 rounded-lg font-bold shadow-md flex items-center justify-center gap-2 text-sm">
+                            <i class="fas fa-coins"></i> Balance
+                        </button>
+                        <button onclick="toggleModal('bulkMessageModal', true)" class="w-full bg-blue-500 text-white p-3 rounded-lg font-bold shadow-md flex items-center justify-center gap-2 text-sm">
+                           <i class="fas fa-bell"></i> Alert
+                        </button>
+                        <button onclick="toggleModal('bulkEmailModal', true)" class="w-full bg-purple-600 text-white p-3 rounded-lg font-bold shadow-md flex items-center justify-center gap-2 text-sm">
+                           <i class="fas fa-envelope"></i> Email
+                        </button>
+                    </div>
+                    
+                    <button onclick="navigateTo('adminOnlineUsersPage')" class="w-full bg-green-600 text-white p-3 rounded-lg font-bold shadow-md flex items-center justify-center gap-2 mt-4 mb-4">
+                        <i class="fas fa-circle text-white animate-pulse"></i> View Online Users
+                    </button>
+
+                    <div class="bg-white p-3 rounded-xl shadow-md border border-orange-100 mb-4">
+                        <input type="text" id="user-search-input" placeholder="Search by email or username..." class="w-full p-3 bg-gray-50 rounded border border-gray-200" onkeyup="filterUsersByEmail()">
+                    </div>
+                    <div id="admin-users-list" class="space-y-3 pb-6">
+                        <p class="text-center text-gray-400 italic">Loading users...</p>
+                    </div>
+                    <button onclick="navigateTo('adminTransactionsPage')" class="w-full bg-gray-200 text-gray-700 p-3 rounded-lg font-bold shadow-md flex items-center justify-center gap-2 mt-4">
+                        <i class="fas fa-history"></i> View All Transactions
+                    </button>
+                </div>
+            `;
+            filterUsersByEmail(); 
+        }
+
+        function filterUsersByEmail() {
+            const listEl = document.getElementById('admin-users-list');
+            const searchInput = document.getElementById('user-search-input');
+            const countEl = document.getElementById('total-users-count');
+            const searchTerm = searchInput ? searchInput.value.toLowerCase().trim() : '';
+            const totalUsers = Object.keys(allUsersData).length;
+            if (countEl) countEl.textContent = `Total Users: ${totalUsers}`;
+            if (totalUsers === 0) { listEl.innerHTML = `<p class="text-center text-gray-400 italic">No users found.</p>`; return; }
+            
+            const usersArray = Object.values(allUsersData);
+            usersArray.sort((a, b) => (new Date(b.created_at) || 0) - (new Date(a.created_at) || 0));
+            
+            let usersHtml = usersArray.filter(user => user && user.username && user.email && (user.email.toLowerCase().includes(searchTerm) || user.username.toLowerCase().includes(searchTerm)))
+                .map(user => {
+                    const isOnline = userStatusData[user.uid] && userStatusData[user.uid].isOnline;
+                    const onlineIndicator = isOnline ? `<span class="inline-block w-3 h-3 bg-green-500 rounded-full mr-2 animate-pulse" title="Online"></span>` : '';
+
+                    const isBlocked = user.locked;
+                    const blockBadge = isBlocked ? `<span class="bg-red-500 text-white text-xs px-2 py-1 rounded font-bold ml-2">BLOCKED</span>` : '';
+                    const borderStyle = isBlocked ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-white';
+                    const createdAtDate = user.created_at ? new Date(user.created_at).toLocaleString() : 'N/A';
+                    let balanceString = `PKR: ${(user.wallet?.PKR || 0).toFixed(0)} | INR: ${(user.wallet?.INR || 0).toFixed(0)} | USD: ${(user.wallet?.USD || 0).toFixed(0)}`;
+                    return `
+                        <div class="p-3 rounded-lg shadow-sm border ${borderStyle}">
+                            <div class="flex items-center justify-between">
+                                <div class="w-full">
+                                    <p class="font-bold text-gray-800 text-lg flex items-center">${onlineIndicator}${escapeJsStringForHtmlAttribute(user.username)} ${blockBadge}</p>
+                                    <p class="text-sm text-gray-600">${escapeJsStringForHtmlAttribute(user.email)}</p>
+                                    <p class="text-sm font-bold text-green-600 mt-1">${balanceString}</p>
+                                    <p class="text-xs text-gray-500 mt-1">Joined: ${createdAtDate}</p>
+                                </div>
+                                <div class="flex flex-col space-y-2 ml-2">
+                                    <button onclick="openEditUserModal('${escapeJsStringForHtmlAttribute(user.uid)}')" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md hover:bg-blue-700 whitespace-nowrap">Edit</button>
+                                    <button onclick="openSendUserAlertModal('${escapeJsStringForHtmlAttribute(user.uid)}', '${escapeJsStringForHtmlAttribute(user.username)}')" class="bg-yellow-500 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md hover:bg-yellow-600 whitespace-nowrap"><i class="fas fa-bell mr-1"></i>Alert</button>
+                                </div>
+                            </div>
+                        </div>`;
+                }).join('');
+            listEl.innerHTML = usersHtml || `<p class="text-center text-gray-400 italic">No users found.</p>`;
+        }
+
+        function openEditUserModal(uid) {
+            const user = allUsersData[uid]; if (!user) return;
+            document.getElementById('edit-user-uid').value = uid;
+            document.getElementById('edit-user-username').value = user.username;
+            document.getElementById('edit-user-email').value = user.email;
+            document.getElementById('edit-user-balance-display').value = `PKR: ${(user.wallet?.PKR || 0).toFixed(0)} | INR: ${(user.wallet?.INR || 0).toFixed(0)} | USD: ${(user.wallet?.USD || 0).toFixed(0)}`;
+            document.getElementById('edit-user-balance-adjust').value = ''; 
+            document.getElementById('edit-user-balance-reason').value = ''; 
+            document.getElementById('edit-user-locked-status').checked = user.locked || false;
+            document.getElementById('edit-user-lock-reason').value = user.lockReason || '';
+            toggleLockReasonInput();
+            toggleModal('editUserModal', true);
+        }
+
+        async function updateUserProfile(e) {
+            e.preventDefault();
+            const uid = document.getElementById('edit-user-uid').value;
+            const newUsername = document.getElementById('edit-user-username').value.trim();
+            const balanceAdjustment = Number(document.getElementById('edit-user-balance-adjust').value);
+            const balanceReason = document.getElementById('edit-user-balance-reason').value.trim();
+            const balanceCurrency = document.getElementById('edit-user-balance-currency').value;
+            const isLocked = document.getElementById('edit-user-locked-status').checked;
+            const lockReason = document.getElementById('edit-user-lock-reason').value.trim();
+            
+            if (isLocked && !lockReason) return showToast('Blocking reason is required!', true);
+            
+            try {
+                const userRef = db.ref(`users/${uid}`);
+                const previousUserData = allUsersData[uid];
+                const updates = { username: newUsername };
+                
+                if (isLocked !== (previousUserData?.locked || false)) {
+                    updates.locked = isLocked; updates.lockReason = isLocked ? lockReason : null; 
+                } else if (isLocked) { updates.lockReason = lockReason; }
+                
+                if (balanceAdjustment !== 0) {
+                    if (!balanceReason) return showToast('Reason for balance adjustment is required!', true);
+                    const walletRef = db.ref(`users/${uid}/wallet/${balanceCurrency}`);
+                    const { committed } = await walletRef.transaction((c) => (c || 0) + balanceAdjustment);
+                    if (committed) {
+                        await db.ref(`transactions/${uid}`).push({
+                            amount: Math.abs(balanceAdjustment), type: balanceAdjustment > 0 ? 'credit' : 'debit', currency: balanceCurrency,
+                            description: `Admin adjustment: ${balanceReason}`, created_at: new Date().toISOString(), admin_uid: currentAdminData.uid
+                        });
+                        showToast('Balance updated!');
+                    }
+                }
+                await userRef.update(updates);
+                showToast('User profile saved successfully!');
+                toggleModal('editUserModal', false);
+            } catch (error) { showToast('Failed to update user. ' + error.message, true); }
+        }
+
+        async function handleBulkBalanceUpdate(e) {
+            e.preventDefault();
+            const amount = Number(document.getElementById('bulk-balance-adjust').value);
+            const currency = document.getElementById('bulk-balance-currency').value;
+            const reason = document.getElementById('bulk-balance-reason').value.trim();
+
+            if (amount === 0 || !reason) return showToast('Amount and reason are required!', true);
+
+            const totalUsers = Object.keys(allUsersData).length;
+            if (totalUsers === 0) return showToast("No users found to update.", true);
+
+            if (!confirm(`Are you SURE you want to ${amount > 0 ? 'ADD' : 'DEDUCT'} ${currency} ${Math.abs(amount)} ${amount > 0 ? 'to' : 'from'} ALL ${totalUsers} users? This cannot be undone.`)) return;
+
+            const confirmText = prompt(`Type "CONFIRM" to process this for ${totalUsers} users.`);
+            if (confirmText !== "CONFIRM") return showToast("Operation cancelled.", true);
+
+            showToast("Processing Bulk Balance... Please do not close the app.", false);
+            
+            const timestamp = new Date().toISOString();
+            const batchSize = 100; 
+            const uids = Object.keys(allUsersData);
+            
+            let processedCount = 0;
+            for (let i = 0; i < uids.length; i += batchSize) {
+                const batchUids = uids.slice(i, i + batchSize);
+                const updates = {}; 
+
+                batchUids.forEach(uid => {
+                    const user = allUsersData[uid];
+                    const currentBalance = user.wallet?.[currency] || 0;
+                    const newBalance = currentBalance + amount;
+                    
+                    updates[`users/${uid}/wallet/${currency}`] = newBalance;
+
+                    const tKey = db.ref().push().key;
+                    updates[`transactions/${uid}/${tKey}`] = {
+                        amount: Math.abs(amount),
+                        type: amount > 0 ? 'credit' : 'debit',
+                        currency: currency,
+                        description: `Admin Bulk Update: ${reason}`,
+                        created_at: timestamp,
+                        admin_uid: currentAdminData.uid
+                    };
+
+                    const nKey = db.ref().push().key;
+                    updates[`notifications/${uid}/${nKey}`] = {
+                        title: `Balance ${amount > 0 ? 'Added' : 'Deducted'}! 💰`,
+                        message: `Admin has ${amount > 0 ? 'added' : 'deducted'} ${currency} ${Math.abs(amount)}. Reason: ${reason}`,
+                        timestamp: timestamp,
+                        status: 'unread',
+                        type: 'balance_alert'
+                    };
+                });
+                
+                try {
+                    await db.ref().update(updates); 
+                    processedCount += batchUids.length;
+                    showToast(`Processing... ${processedCount}/${totalUsers} users updated.`, false);
+                } catch (error) {
+                    console.error("Error updating batch:", error);
+                    showToast(`Error updating batch starting from user ${i + 1}. Some users might not be updated. ${error.message}`, true);
+                }
+            }
+
+            showToast(`Success! Balance updated & alerts sent to ${totalUsers} users.`, false);
+            toggleModal('bulkBalanceModal', false);
+            document.getElementById('bulkBalanceForm').reset();
+        }
+
+        async function handleBulkMessageSend(e) {
+            e.preventDefault();
+            const title = document.getElementById('bulk-message-title').value.trim();
+            const message = document.getElementById('bulk-message-body').value.trim();
+
+            if (!title || !message) return showToast('Title and message are required!', true);
+            
+            const totalUsers = Object.keys(allUsersData).length;
+            if (totalUsers === 0) return showToast("No users found to send messages to.", true);
+
+            if (!confirm(`Are you SURE you want to send this alert to ALL ${totalUsers} users?`)) return;
+
+            showToast("Sending alerts... Please wait.");
+            
+            const timestamp = new Date().toISOString();
+            const batchSize = 100; 
+            const uids = Object.keys(allUsersData);
+            
+            let processedCount = 0;
+            for (let i = 0; i < uids.length; i += batchSize) {
+                const batchUids = uids.slice(i, i + batchSize);
+                const updates = {};
+
+                batchUids.forEach(uid => {
+                    const nKey = db.ref().push().key;
+                    updates[`notifications/${uid}/${nKey}`] = {
+                        title: title,
+                        message: message,
+                        timestamp: timestamp,
+                        status: 'unread',
+                        type: 'admin_broadcast_alert'
+                    };
+                });
+                
+                try {
+                    await db.ref().update(updates);
+                    processedCount += batchUids.length;
+                    showToast(`Processing... ${processedCount}/${totalUsers} alerts sent.`, false);
+                } catch (error) {
+                    console.error("Error sending message batch:", error);
+                    showToast(`Error sending message batch starting from user ${i + 1}. Some alerts might not be sent. ${error.message}`, true);
+                }
+            }
+
+            showToast(`Success! Alert sent to ${totalUsers} users.`, false);
+            toggleModal('bulkMessageModal', false);
+            document.getElementById('bulkMessageForm').reset();
+        }
+        
+        // NEW FUNCTION: Open individual user alert modal
+        function openSendUserAlertModal(uid, username) {
+            document.getElementById('alert-target-username').textContent = username;
+            document.getElementById('user-alert-uid').value = uid;
+            document.getElementById('user-alert-title').value = ''; 
+            document.getElementById('user-alert-body').value = ''; 
+            toggleModal('sendUserAlertModal', true);
+        }
+
+        // NEW FUNCTION: Handle sending individual user alert
+        async function handleSendUserAlert(e) {
+            e.preventDefault();
+            const uid = document.getElementById('user-alert-uid').value;
+            const title = document.getElementById('user-alert-title').value.trim();
+            const message = document.getElementById('user-alert-body').value.trim();
+
+            if (!uid || !title || !message) {
+                return showToast('User ID, Title, and Message are required!', true);
+            }
+
+            try {
+                const nKey = db.ref().push().key;
+                await db.ref(`notifications/${uid}/${nKey}`).set({
+                    title: title,
+                    message: message,
+                    timestamp: new Date().toISOString(),
+                    status: 'unread',
+                    type: 'admin_individual_alert' // New type for individual alerts
+                });
+                showToast(`Alert sent to user ${allUsersData[uid]?.username || uid}!`, false);
+                toggleModal('sendUserAlertModal', false);
+                document.getElementById('sendUserAlertForm').reset();
+            } catch (error) {
+                console.error("Error sending individual user alert:", error);
+                showToast(`Failed to send alert. ${error.message}`, true);
+            }
+        }
+
+
+        async function handleBulkEmailSend(e) {
+            e.preventDefault();
+            const subject = document.getElementById('bulk-email-subject').value.trim();
+            const body = document.getElementById('bulk-email-body').value.trim();
+
+            if (!subject || !body) {
+                showToast('Email Subject and Body are required!', true);
+                return;
+            }
+
+            const allEmails = Object.values(allUsersData).map(user => user.email).filter(email => email);
+            if (allEmails.length === 0) {
+                showToast("No user emails found to send to.", true);
+                return;
+            }
+            
+            const encodedSubject = encodeURIComponent(subject);
+            const encodedBody = encodeURIComponent(body);
+
+            const mailtoLink = `mailto:?bcc=${allEmails.join(',')}&subject=${encodedSubject}&body=${encodedBody}`;
+
+            if (mailtoLink.length > 2000) { 
+                showToast("The email link is too long. It might not work. Please try sending fewer emails at once or use the Cloud Function method for bulk.", true);
+                const limitedEmails = allEmails.slice(0, 50); 
+                const limitedMailtoLink = `mailto:?bcc=${limitedEmails.join(',')}&subject=${encodedSubject}&body=${encodedBody}`;
+                if (confirm(`The email list is very long (${allEmails.length} recipients). We can try to open your email app for the first 50 recipients. Continue?`)) {
+                    window.location.href = limitedMailtoLink;
+                }
+            } else {
+                 window.location.href = mailtoLink;
+            }
+            
+            showToast("Your email app has been opened. Please review and send the email manually.", false);
+            toggleModal('bulkEmailModal', false);
+            document.getElementById('bulkEmailForm').reset();
+        }
+
+
+        // --- DYNAMIC REFERRAL CALCULATION (Updated with Debug Logs) ---
+        function renderAdminReferralsPage(container) {
+            container.innerHTML = `
+                <div class="p-4 bg-orange-50 min-h-screen">
+                    <div class="flex items-center gap-4 mb-4 mt-2"><h2 class="text-2xl font-black text-gray-800">Referral Leaders</h2></div>
+                    <div id="admin-referrers-list" class="space-y-3 pb-6"><p class="text-center text-gray-400 italic">Calculating referrals...</p></div>
+                </div>
+            `;
+            const listEl = document.getElementById('admin-referrers-list');
+
+            console.log("DEBUG Referral: Starting renderAdminReferralsPage.");
+            console.log("DEBUG Referral: allUsersData current state:", allUsersData);
+            console.log("DEBUG Referral: Number of total users:", Object.keys(allUsersData).length);
+
+
+            if (Object.keys(allUsersData).length === 0) {
+                 listEl.innerHTML = `<p class="text-center text-gray-400 italic">No users available to calculate referrals.</p>`;
+                 console.log("DEBUG Referral: No users in allUsersData. Cannot calculate referrals.");
+                 return;
+            }
+
+            let usernameToUid = {};
+            for (const uid in allUsersData) {
+                if (allUsersData[uid].username) {
+                    usernameToUid[allUsersData[uid].username.toLowerCase()] = uid;
+                }
+            }
+            console.log("DEBUG Referral: usernameToUid map built:", usernameToUid);
+
+
+            let referralCounts = {};
+            for (const uid in allUsersData) {
+                const user = allUsersData[uid];
+                // Ensure user data is valid before processing
+                if (!user || !user.uid || !user.username) {
+                    console.log(`DEBUG Referral: Skipping invalid user data: ${JSON.stringify(user)}`);
+                    continue;
+                }
+
+                let referrerUid = user.referred_by_uid; // Preferred: check by UID first
+                
+                // Fallback: If referred_by_uid is not set, try to find referrer by username
+                if (!referrerUid && user.referred_by_username) {
+                    referrerUid = usernameToUid[user.referred_by_username.toLowerCase()];
+                    if (referrerUid) {
+                        console.log(`DEBUG Referral: User '${user.username}' (${uid}) referred by username fallback. Referrer UID found: ${referrerUid}`);
+                    } else {
+                        console.log(`DEBUG Referral: User '${user.username}' (${uid}) referred by username '${user.referred_by_username}' not found in usernameToUid map. Skipping referral count.`);
+                    }
+                }
+
+                // If a referrer UID is identified and that referrer exists in allUsersData
+                if (referrerUid && allUsersData[referrerUid]) { 
+                    if (!referralCounts[referrerUid]) referralCounts[referrerUid] = 0;
+                    referralCounts[referrerUid]++;
+                    console.log(`DEBUG Referral: Referral counted for referrer '${allUsersData[referrerUid].username}' (UID: ${referrerUid}) from new user '${user.username}' (UID: ${uid}). Current count: ${referralCounts[referrerUid]}`);
+                } else if (user.referred_by_uid || user.referred_by_username) {
+                    console.log(`DEBUG Referral: User '${user.username}' (${uid}) has referrer info '${user.referred_by_uid || user.referred_by_username}' but referrer UID '${referrerUid}' was not valid or not found in allUsersData. Skipping count.`);
+                }
+            }
+            console.log("DEBUG Referral: Final referralCounts:", referralCounts);
+
+
+            let referrersArray = Object.keys(referralCounts).map(uid => ({
+                uid: uid,
+                username: allUsersData[uid].username,
+                email: allUsersData[uid].email,
+                count: referralCounts[uid]
+            }));
+
+            // Filter out any entries where username or email might be missing (shouldn't happen if allUsersData is good)
+            referrersArray = referrersArray.filter(referrer => referrer.username && referrer.email);
+
+            referrersArray.sort((a,b) => b.count - a.count);
+            console.log("DEBUG Referral: Final sorted referrersArray (filtered):", referrersArray);
+
+
+            if (referrersArray.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-gray-400 italic">No users have successfully referred anyone yet.</p>`; 
+                console.log("DEBUG Referral: referrersArray is empty after filtering. Displaying 'No users have successfully referred anyone yet.'");
+                return;
+            }
+
+            let referrersHtml = '';
+            for (const referrer of referrersArray) {
+                referrersHtml += `
+                    <div class="bg-white p-3 rounded-lg shadow-sm border border-blue-200 flex items-center justify-between">
+                        <div>
+                            <p class="font-bold text-gray-800">${escapeJsStringForHtmlAttribute(referrer.username)}</p>
+                            <p class="text-sm text-gray-500">${escapeJsStringForHtmlAttribute(referrer.email)}</p>
+                            <p class="text-md font-bold mt-1 text-purple-600">Total Referrals: ${referrer.count}</p>
+                        </div>
+                        <button onclick="navigateTo('adminViewReferredUsersPage', { referrerUid: '${escapeJsStringForHtmlAttribute(referrer.uid)}' })" class="bg-yellow-500 text-white px-3 py-2 rounded-lg text-sm font-bold shadow">View Detail</button>
+                    </div>
+                `;
+            }
+            listEl.innerHTML = referrersHtml;
+            console.log("DEBUG Referral: Referrals rendered successfully.");
+        }
+
+        function renderAdminViewReferredUsersPage(container) {
+            let referrerUid = localStorage.getItem('adminReferrerUid');
+            const referrerData = allUsersData[referrerUid];
+
+            if (!referrerData) {
+                container.innerHTML = `<p class="text-center p-8 text-red-500">User not found.</p><button onclick="navigateTo('adminReferralsPage')" class="bg-blue-500 text-white px-4 py-2 rounded-lg block mx-auto">Go Back</button>`;
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="p-4 bg-orange-50 min-h-screen">
+                    <div class="flex items-center gap-4 mb-4 mt-2">
+                        <button onclick="navigateTo('adminReferralsPage')" class="text-gray-500"><i class="fas fa-arrow-left fa-lg"></i></button>
+                        <h2 class="text-xl font-black text-gray-800">Invited by ${escapeJsStringForHtmlAttribute(referrerData.username)}</h2>
+                    </div>
+                    <div id="referred-users-list" class="space-y-3 pb-6"></div>
+                </div>
+            `;
+            const listEl = document.getElementById('referred-users-list');
+            
+            const referredUsers = Object.values(allUsersData).filter(user => {
+                if (user.referred_by_uid && user.referred_by_uid === referrerUid) return true;
+                if (!user.referred_by_uid && user.referred_by_username) {
+                    return String(user.referred_by_username).toLowerCase() === String(referrerData.username).toLowerCase();
+                }
+                return false;
+            });
+
+            if (referredUsers.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-gray-400 italic">No users found.</p>`;
+                return;
+            }
+
+            let referredUsersHtml = '';
+            for (const user of referredUsers) {
+                referredUsersHtml += `
+                    <div class="bg-white p-3 rounded-lg shadow-sm border border-purple-100 flex items-center justify-between">
+                        <div>
+                            <p class="font-bold text-gray-800">${escapeJsStringForHtmlAttribute(user.username)}</p>
+                            <p class="text-sm text-gray-500">${escapeJsStringForHtmlAttribute(user.email)}</p>
+                            <p class="text-xs text-gray-400 mt-1">Joined: ${new Date(user.created_at).toLocaleDateString()}</p>
+                        </div>
+                        <button onclick="openEditUserModal('${escapeJsStringForHtmlAttribute(user.uid)}')" class="bg-blue-600 text-white px-3 py-1 rounded text-sm font-semibold shadow">Edit</button>
+                    </div>
+                `;
+            }
+            listEl.innerHTML = referredUsersHtml;
+        }
+
+        async function renderAdminTransactionsPage(container) {
+            container.innerHTML = `
+                <div class="p-4 bg-orange-50 min-h-screen">
+                    <div class="flex items-center gap-4 mb-4 mt-2">
+                        <button onclick="navigateTo('adminManageUsersPage')" class="text-gray-500"><i class="fas fa-arrow-left fa-lg"></i></button>
+                        <h2 class="text-2xl font-black text-gray-800">All User Transactions</h2>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl shadow-md border border-orange-100 mb-4">
+                        <input type="text" id="transaction-search-input" placeholder="Search by user email/username/description..." class="w-full p-3 bg-gray-50 rounded border border-gray-200" onkeyup="filterTransactions()">
+                    </div>
+                    <div id="all-transactions-list" class="space-y-3 pb-6">
+                        <p class="text-center text-gray-400 italic">Loading transactions...</p>
+                    </div>
+                </div>
+            `;
+            const listEl = document.getElementById('all-transactions-list');
+            if (!listEl) return;
+
+            db.ref('transactions').on('value', snap => {
+                const transactionsByUser = snap.val();
+                let allTransactions = [];
+
+                if (!transactionsByUser) {
+                    listEl.innerHTML = `<p class="text-center text-gray-400 italic">No transactions found.</p>`;
+                    return;
+                }
+                
+                for (const userId in transactionsByUser) {
+                    const userData = allUsersData[userId] || { username: 'Unknown User', email: 'N/A' }; 
+                    for (const transactionId in transactionsByUser[userId]) {
+                        const transaction = transactionsByUser[userId][transactionId];
+                        allTransactions.push({
+                            id: transactionId,
+                            userId: userId,
+                            username: userData.username,
+                            email: userData.email,
+                            ...transaction
+                        });
+                    }
+                }
+                allTransactions.sort((a,b) => new Date(b.created_at) - new Date(a.created_at)); 
+                localStorage.setItem('allTransactions', JSON.stringify(allTransactions)); 
+                filterTransactions(); 
+            }, (error) => {
+                console.error("Error loading transactions:", error);
+                listEl.innerHTML = `<p class="text-center text-red-500 italic py-8">Error loading transactions.</p>`;
+            });
+        }
+
+        function filterTransactions() {
+            const listEl = document.getElementById('all-transactions-list');
+            const searchInput = document.getElementById('transaction-search-input');
+            const searchTerm = searchInput ? searchInput.value.toLowerCase().trim() : '';
+            const storedTransactions = JSON.parse(localStorage.getItem('allTransactions')) || [];
+
+            if (storedTransactions.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-gray-400 italic">No transactions found.</p>`;
+                return;
+            }
+
+            let transactionsHtml = '';
+            let filteredCount = 0;
+
+            for (const t of storedTransactions) {
+                const userDisplayName = `${t.username || 'Unknown User'} (${t.email || 'N/A'})`;
+                if (userDisplayName.toLowerCase().includes(searchTerm) || (t.description || '').toLowerCase().includes(searchTerm)) {
+                    const amountClass = t.type === 'credit' ? 'text-green-600' : 'text-red-600';
+                    const icon = t.type === 'credit' ? 'fas fa-arrow-up' : 'fas fa-arrow-down';
+                    transactionsHtml += `
+                        <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-100">
+                            <p class="font-bold text-gray-800"><i class="${icon} ${amountClass} mr-2"></i> ${escapeJsStringForHtmlAttribute(t.description)}</p>
+                            <p class="text-sm text-gray-600">User: ${escapeJsStringForHtmlAttribute(userDisplayName)}</p>
+                            <p class="text-sm font-bold ${amountClass}">${t.type === 'credit' ? '+' : '-'}${formatCurrency(t.amount, t.currency || 'PKR')}</p>
+                            <p class="text-xs text-gray-500 mt-1">${new Date(t.created_at).toLocaleString()}</p>
+                        </div>
+                    `;
+                    filteredCount++;
+                }
+            }
+            listEl.innerHTML = transactionsHtml || `<p class="text-center text-gray-400 italic">No transactions found for "${searchTerm}".</p>`;
+        }
+
+        function renderAdminOnlineUsersPage(container) {
+            container.innerHTML = `
+                <div class="p-4 bg-orange-50 min-h-screen">
+                    <div class="flex items-center gap-4 mb-4 mt-2">
+                        <button onclick="navigateTo('adminManageUsersPage')" class="text-gray-500"><i class="fas fa-arrow-left fa-lg"></i></button>
+                        <h2 class="text-2xl font-black text-gray-800">Online Users</h2>
+                    </div>
+                    <div id="online-users-list" class="space-y-3 pb-6">
+                        <p class="text-center text-gray-400 italic">Loading online users...</p>
+                    </div>
+                </div>
+            `;
+            displayOnlineUsersList(); 
+        }
+
+        function displayOnlineUsersList() {
+            console.log("DEBUG Online Users: displayOnlineUsersList called. Current userStatusData:", userStatusData); 
+            const listEl = document.getElementById('online-users-list');
+            if (!listEl) return;
+
+            const onlineUsers = Object.values(allUsersData).filter(user => {
+                const isOnline = userStatusData[user.uid] && userStatusData[user.uid].isOnline;
+                return isOnline;
+            });
+
+            if (onlineUsers.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-gray-400 italic">No users currently online.</p>`;
+                return;
+            }
+
+            let onlineUsersHtml = '';
+            onlineUsers.sort((a, b) => {
+                const aLastChanged = userStatusData[a.uid]?.last_changed || 0;
+                const bLastChanged = userStatusData[b.uid]?.last_changed || 0;
+                return bLastChanged - aLastChanged; 
+            });
+
+            for (const user of onlineUsers) {
+                const lastOnlineTime = userStatusData[user.uid]?.last_changed ? new Date(userStatusData[user.uid].last_changed).toLocaleTimeString() : 'N/A';
+                onlineUsersHtml += `
+                    <div class="bg-white p-3 rounded-lg shadow-sm border border-green-200">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="font-bold text-gray-800 flex items-center">
+                                    <span class="inline-block w-3 h-3 bg-green-500 rounded-full mr-2 animate-pulse" title="Online"></span>
+                                    ${escapeJsStringForHtmlAttribute(user.username)}
+                                </p>
+                                <p class="text-sm text-gray-600">${escapeJsStringForHtmlAttribute(user.email)}</p>
+                                <p class="text-xs text-gray-500 mt-1">Online since: ${lastOnlineTime}</p>
+                            </div>
+                            <div class="flex flex-col space-y-2 ml-2">
+                                <button onclick="openEditUserModal('${escapeJsStringForHtmlAttribute(user.uid)}')" class="bg-blue-600 text-white px-3 py-1 rounded text-sm font-semibold shadow">Edit Profile</button>
+                                <button onclick="openSendUserAlertModal('${escapeJsStringForHtmlAttribute(user.uid)}', '${escapeJsStringForHtmlAttribute(user.username)}')" class="bg-yellow-500 text-white px-3 py-1 rounded text-sm font-semibold shadow"><i class="fas fa-bell mr-1"></i>Alert</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            listEl.innerHTML = onlineUsersHtml;
+        }
+
+
+        // --- INIT EVENTS ---
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('editUserForm').addEventListener('submit', updateUserProfile);
+            document.getElementById('bulkBalanceForm').addEventListener('submit', handleBulkBalanceUpdate);
+            document.getElementById('bulkMessageForm').addEventListener('submit', handleBulkMessageSend);
+            document.getElementById('bulkEmailForm').addEventListener('submit', handleBulkEmailSend);
+            // NEW: Add listener for the individual user alert form
+            document.getElementById('sendUserAlertForm').addEventListener('submit', handleSendUserAlert);
+        });
+
+    </script>
+</body>
+</html>
